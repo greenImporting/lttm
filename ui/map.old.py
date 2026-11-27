@@ -35,7 +35,7 @@ class Station:
     station_sprite: list[list[str]]
 class Map:
     def __init__(self):
-        tsize = shutil.get_terminal_size(fallback=(80,30))
+        
         self.w = tsize.columns
         self.h = tsize.lines
 
@@ -180,7 +180,7 @@ class Map:
 
         return station_sprite
 
-    def draw_station(self, station_id_ics, xpos, ypos, w, h, title="", rows=None):
+    def add_station(self, station_id_ics, xpos, ypos, w, h, title="", rows=None):
 
         station_sprite = self.build_station(w, h, title, rows)
         if station_sprite is None:
@@ -193,13 +193,13 @@ class Map:
         
         logger.info(f"stored station {station_id_ics}, total={len(self.stations)}")
 
-    def draw_ics_stations(self, ics_data, tlx=1, tly=1, station_w=40, station_h=12, padding=1):
+    def add_stations_from_ics(self, ics_data, tlx=1, tly=1, station_w=40, station_h=12, padding=1):
         logger.info(f"draw_ics_stations: received {len(ics_data)} ICS entries")
 
         cols = self.w - 2
         rows = (self.h -2) * 2 # * 2 bc y was halved
         bounds = self._compute_geo_bounds(ics_data)
-        centroids = self._ics_centroids(ics_data)
+        centroids = self._ics_centroids (ics_data)
 
         logger.info(f"draw_ics_stations: bounds={bounds}, centroids={len(centroids)}")
 
