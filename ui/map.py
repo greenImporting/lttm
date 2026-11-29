@@ -1,9 +1,19 @@
 import logging
+import threading
+import os
+import readchar
+import queue
+import sys
+import shutil
+import time
+from dataclasses import dataclass
 
 # refactor changes:
 # help
 # SUPER DUPER L33TCODE SAFE PROGRAMMING TYPE HINTS
 # setting terminal size on start, and not owned by Map
+
+logger = logging.getLogger(__name__)
 
 @dataclass
 class Station:
@@ -14,9 +24,11 @@ class Station:
     station_sprite: list[list[str]]
 
 class Builder:
-    def __init__(self):
-        self.station_w = 30
-        self.station_h = 15
+    def __init__(self, cols: int, rows: int):
+        self.cols = cols
+        self.rows = rows
+        self.station_w = 35
+        self.station_h = 20
         self.padding = 0 # unused
 
     def _wrap(self, text: str, width: int) -> list:
@@ -54,7 +66,7 @@ class Builder:
             lines.append(current)
         return lines
 
-    def _compute_geo_bounds(self, ics_data: dict) -> tuple[float, float, float, float]:
+    def _compute_geo_bounds(self, ics_data: dict) -> tuple[float, float, float, float] | None:
         lats, lons = [],[]
         for entry in ics_data.values():
             for station in entry["stations"].values():
@@ -89,7 +101,7 @@ class Builder:
             
             if not lats:
                 logger.warning("no lats/lons")
-                return None
+                continue
 
             out[ics] = (sum(lats)/len(lats), sum(lons)/len(lons))
         return out
@@ -106,7 +118,7 @@ class Builder:
 
         return int(x), int(y * 0.5) # terminal cells are 2:1 h:w, so *0.5 to make a square
 
-    def build_station_sprite(self, w: int, h: int, title="", rows=None) -> list[list[str]]:
+    def build_station_sprite(self, w: int, h: int, title="", rows=None) -> list[list[str]] | None:
         # builds zoomed in station borders
         rows = rows or []
 
@@ -148,13 +160,199 @@ class Builder:
         
         return station_sprite
 
+    def _format_station_rows(self, station_list: list[dict]) -> list[str]:
+        # there isnt really much customisation i can do in the terminal...
+        rows = []
+
+        for station in station_list:
+            # assisted here
+            name = station.get("common_name") or "Unnamed station" # 
+            lines = ", ".join(station.get("lines", [])) or "N/A"
+            modes = ", ".join(station.get("modes", [])) or "N/A"
+            status = station.get("status") or "unknown" 
+
+            rows.extend([
+                f"● {name}",
+                f"  {lines}  ·  {modes}",
+                f"  Status: {status}",
+                "",
+            ])
+        
+        return rows
+    
+    def _build_one_station(self, ics_id: str, lat: float, lon: float, entry: dict,
+        bounds: tuple[float,float,float,float], station_w: int, station_h: int) -> Station | None:
+    #yuck! FIX THIS ^
+            cols = self.cols
+            rows = (self.rows) * 2 # _project halves rows, so *2 to compensate
+
+            cx, cy = self._project(lat, lon, bounds, cols, rows)
+            x = cx - station_w // 2
+            y = cy - station_h // 2
+
+            station_list = list(entry["stations"].values())
+            if not station_list:
+                return None
+
+            title = station_list[0].get("common_name", "")
+            text_rows = self._format_station_rows(station_list)
+        
+            sprite = self.build_station_sprite(station_w, station_h, title, text_rows)
+            if sprite is None:
+                return None
+            
+            return Station(x, y, station_w, station_h, sprite)
+            
+
 
     def add_stations_from_ics(self, ics_data: dict, station_w: int, station_h: int):
-        # get terminal size?
+        bounds = self._compute_geo_bounds(ics_data)
 
-        cols = self.w
+        if bounds is None:
+            return []
+        
+        stations = {}
+
+        centroids = self._ics_centroids(ics_data)
+        for ics_id, (lat, lon) in centroids.items():
+            entry = ics_data[ics_id]
+            station = self._build_one_station(ics_id, lat, lon, entry, bounds, station_w, station_h)
+
+            if station is not None:
+                stations[ics_id] = station
+
+        return stations
+
 class Map:
-    pass
+    def __init__(self, cols: int, rows: int):
+        self._lock = threading.Lock()
+        self._stop = threading.Event() #shared shutdown flag
+        self._dirty = True
+
+        self.cols = cols
+        self.rows = rows
+
+        self._grid = [[''] * self.cols for _ in range(self.rows)]
+        self._blank_row = [' '] * self.cols
+        self.dots: dict[str, tuple[int, int]] = {} # <- magic (ai)
+
+
+        self.cam_x = 0
+        self.cam_y = 0
+        self.cam_zoomed = False
+
+        self.stations = {}
+    
+    def replace_station(self, ics_id: str, lat: float, lon: float, entry: dict,
+    bounds: tuple[float,float,float,float], station_w: int, station_h: int, builder: Builder) -> None:
+    # how original 🙄, fix w/ build one station
+        station = builder._build_one_station(ics_id, lat, lon, entry, bounds, station_w, station_h)
+
+        with self._lock:
+            if station is not None:
+                self.stations[ics_id] = station
+            else:
+                self.stations.pop(ics_id, None)
+            self._dirty = True
+    
+    def register_stations(self, stations: dict[str, Station]) -> None:
+        # bulk add stations
+        with self._lock:
+            self.stations.update(stations)
+            for ics_id, station in stations.items():
+                self.dots[ics_id] = (
+                    station.x + station.w // 2,
+                    station.y + station.h // 2,
+                ) # setting up dot location for zoom feat. yes assisted
+            self._dirty = True
+    
+    def move_cam(self, dx: int, dy: int) -> None:
+        with self._lock:
+            self.cam_x += dx
+            self.cam_y += dy
+            self._dirty = True
+    
+    def render_map(self) -> None:
+        with self._lock:
+            if not self._dirty:
+                return
+            self._dirty = False
+
+            cam_x, cam_y = self.cam_x, self.cam_y
+
+            for row in self._grid:
+                row[:] = self._blank_row
+            
+            if not self.cam_zoomed:
+                for x, y in self.dots.values():
+                    screen_x = x - cam_x
+                    screen_y = y - cam_y
+
+                    if 0 <= screen_x < self.cols and 0 <= screen_y < self.rows:
+                        self._grid[screen_y][screen_x] = "●" #draws if screen coords are visible
+            
+            else:
+                for station in self.stations.values():
+                    sx = station.x - cam_x
+                    sy = station.y - cam_y
+                    # sx/sy = screen xpos/screen ypos
+                
+                    if sx >= self.cols or sy >= self.rows or sx + station.w <= 0 or sy + station.h <=0:
+                        continue #culling if off screen
+                        
+                    x0 = max(0, -sx)
+                    y0 = max(0, -sy)
+                    x1 = min(station.w, self.cols - sx)
+                    y1 = min(station.h, self.rows - sy)
+
+                    for sprite_y in range(y0, y1): #walk visible row of sprites
+                        grid_y = sy + sprite_y
+                        sprite_row = station.station_sprite[sprite_y]
+
+                        for sprite_x in range(x0, x1): #walks visible columns of sprites
+                            self._grid[grid_y][sx + sprite_x] = sprite_row[sprite_x]
+
+            # TODO: add helper bar on bottom w/ keybinds and last update.
+            border = "┼" + "─" * self.cols + "┼"
+            output = [border]
+            output.extend("│" + "".join(row) + "│" for row in self._grid)
+            output.append(border)
+            sys.stdout.write("\x1b[H" + "\n".join(output))
+            sys.stdout.flush()
+
+    def _listen(self, q, stop: threading.Event) -> None:
+        while not stop.is_set():
+            key = readchar.readkey()
+            if key in (
+                readchar.key.UP,
+                readchar.key.DOWN,
+                readchar.key.LEFT,
+                readchar.key.RIGHT,
+            ):
+                q.put(key)
+            elif key.lower() == "q":
+                stop.set()
+                q.put("q")
+            elif key.lower() == "z":
+                q.put("z")
+
+    def start(self) -> None:
+        # check os's clear function
+        os.system('cls' if os.name == 'nt' else 'clear')
+        sys.stdout.write("\x1b[?25l") # hides cursor
+
+        self._keys = queue.Queue() #Queue for KEYS
+        self._thread = threading.Thread(target=self._listen, args=(self._keys, self._stop), daemon=True)
+        self._thread.start()
+
+
+    def stop(self) -> None: #look at
+        self._stop.set()
+        sys.stdout.write("\x1b[H")
+        os.system('cls' if os.name == 'nt' else 'clear')
+        sys.stdout.write("\x1b[?25h\n")# shows cursor
+        print("thanks for using lttm, hope you enjoyed!")
+    
 
 def start_map(ics_station_statuses, line_statuses):
     t_size = shutil.get_terminal_size(fallback=(80,30))
@@ -164,3 +362,43 @@ def start_map(ics_station_statuses, line_statuses):
     # amount of -2 to compensate for added border
     map_cols = term_w - 2
     map_rows = term_h - 2
+
+    # term w & h usage: _project,
+    # cols and rows usage: _grid drawing, render map
+    builder = Builder(map_cols, map_rows)
+    map_view = Map(map_cols, map_rows)
+
+    stations = builder.add_stations_from_ics(ics_station_statuses, builder.station_w, builder.station_h)
+
+    map_view.register_stations(stations)
+    map_view.start()
+
+    try: 
+        while not map_view._stop.is_set():
+            try:
+                while True:
+                    key = map_view._keys.get_nowait()
+
+                    if key == "q":
+                        map_view._stop.set()
+                        break
+                    elif key == "z":
+                        with map_view._lock:
+                            map_view.cam_zoomed = not map_view.cam_zoomed
+                            map_view._dirty = True
+                    elif key == readchar.key.UP:
+                        map_view.move_cam(0, -1)
+                    elif key == readchar.key.DOWN:
+                        map_view.move_cam(0, 1)
+                    elif key == readchar.key.LEFT:
+                        map_view.move_cam(-1, 0)
+                    elif key == readchar.key.RIGHT:
+                        map_view.move_cam(1, 0)
+
+            except queue.Empty:
+                pass
+
+            map_view.render_map()
+            time.sleep(0.05)
+    finally:
+        map_view.stop()
