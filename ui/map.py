@@ -346,6 +346,9 @@ class Map:
                 readchar.key.RIGHT,
             ):
                 q.put(key)
+            
+            if key.lower() in ("w","a","s","d"):
+                q.put(key)
             elif key.lower() == "q":
                 stop.set()
                 q.put("q")
@@ -436,6 +439,17 @@ def start_map(ics_station_statuses, line_statuses):
                             map_view.cam_x = int(fx * v_cols - map_view.cols / 2)
                             map_view.cam_y = int(fy * v_rows - map_view.rows / 2)
                             map_view._dirty = True
+
+                    # wasd has the multiplier to make it go supa fast. TODO: add step as a setting
+                    elif key.lower() in ("w", "a", "s", "d"):
+                        if key.lower() == "w":
+                            map_view.move_cam(0, -5)
+                        elif key.lower() == "s":
+                            map_view.move_cam(0, 5)
+                        elif key.lower() == "a":
+                            map_view.move_cam(-5, 0)
+                        else:  #d
+                            map_view.move_cam(5, 0)
 
                     elif key == readchar.key.UP:
                         map_view.move_cam(0, -1)
