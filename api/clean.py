@@ -41,30 +41,30 @@ def format_to_ics(cleaned_station_data):
     """
     group cleaned statsion data by ics code
     """
+    statuses_by_id = {station.get("id"): station for station in cleaned_station_data or []}
     outputer = {}
-    for station in cleaned_station_data or []: # ^^
-        station_id = station.get("id")
-        current_station = cfg.stations.get(station_id)
 
-        if not current_station:
-            continue
-
+    for station_id, current_station in cfg.stations.items():
         ics_code = current_station.get("ics_code")
         if not ics_code:
             continue
+        
+        status = statuses_by_id.get(station_id, {})
 
         outputer.setdefault(ics_code, {"stations": {}}) 
-        cfg.logger.info(f"{station}'s current_station={current_station}, ics_code={ics_code}")
         outputer[ics_code]["stations"][station_id] = {
             "common_name": current_station.get("common_name"),
             "lat": current_station.get("lat"),
             "lon": current_station.get("lon"),
             "lines": [line.get("id") for line in current_station.get("lines", [])],
             "modes": current_station.get("modes", []),
-            "status": station.get("statusSeverity"),
-            "desc": station.get("statusSeverityDescription")
+            "status": status.get("statusSeverity", "Good"), # if bad, tfl api will set status
+            "desc": status.get("statusSeverityDescription", "No reported disruption")
         }
     return outputer
+
+
+
 
 def get_station_formatted_ics(data):
     return format_to_ics(clean_station_statuses(data))
