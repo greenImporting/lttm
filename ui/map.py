@@ -58,7 +58,7 @@ class Builder:
             else:
                 lines.append(current)
                 while len(word) > width:
-                    lines.append(word[width:])
+                    lines.append(word[:width])
                     word = word[width:]
                 current = word
             
@@ -121,8 +121,7 @@ class Builder:
 
     def build_station_sprite(self, w: int, h: int, title="", rows: list[str] | None =None) -> list[list[str]] | None:
         # builds zoomed in station borders
-        rows = rows or []
-        text = ([title] if title else []) + rows
+        text = rows or []
         
         wrap_width = max((len(line) for line in text), default=1) # praise da llms
         wrapped_text = []
@@ -238,6 +237,9 @@ class Map:
         self._blank_row = [' '] * self.cols
         self.dots: dict[str, tuple[int, int]] = {} # <- magic (ai)
 
+        # keep track of world size for center calculatios n
+        self.world_w = cols
+        self.world_h = rows
 
         self.cam_x = 0
         self.cam_y = 0
@@ -272,6 +274,18 @@ class Map:
         with self._lock:
             self.cam_x += dx
             self.cam_y += dy
+            self._dirty = True
+    
+    def set_world_size(self, world_w: int, world_h: int) -> None:
+        with self._lock:
+            self.world_w = world_w
+            self.world_h = world_h
+    
+    def center_on(self, wx: float, wy: float) -> None:
+        # centers the cam on specific world coordinate
+        with self._lock:
+            self.cam_x = int(wx - self.cols // 2)
+            self.cam_y = int(wy - self.rows // 2)
             self._dirty = True
     
     def render_map(self) -> None:
@@ -379,6 +393,13 @@ def start_map(ics_station_statuses, line_statuses):
     stations = builder.add_stations_from_ics(ics_station_statuses, builder.station_w, builder.station_h, bounds=bounds, centroids=centroids)
 
     map_view.register_stations(stations)
+
+    v_cols = int(map_cols * builder.scale)
+    v_rows = int(map_rows * builder.scale)
+
+    map_view.set_world_size(v_cols, v_rows)
+    map_view.center_on(v_cols / 2, v_rows / 2)
+
     map_view.start()
 
     try: 
@@ -395,15 +416,27 @@ def start_map(ics_station_statuses, line_statuses):
                             map_view.cam_zoomed = not map_view.cam_zoomed
                             map_view._dirty = True
                     elif key in ("=", "-"):
+                        # haiku 5.5 coming in clutch 
                         builder.scale = max(0.5, builder.scale + (0.5 if key == "=" else -0.5)) #hello llm
 
-                        stations = builder.add_stations_from_ics(ics_station_statuses, builder.station_w, builder.station_h, bounds=bounds, centroids=centroids)
+                        v_cols = int(map_cols * builder.scale)
+                        v_rows = int(map_rows * builder.scale)
 
+                        stations = builder.add_stations_from_ics(ics_station_statuses, builder.station_w, builder.station_h, bounds=bounds, centroids=centroids)
+                                            
                         with map_view._lock:
+                            fx = (map_view.cam_x + map_view.cols / 2) / map_view.world_w
+                            fy = (map_view.cam_y + map_view.rows / 2) / map_view.world_h
+
+                            map_view.world_w = v_cols
+                            map_view.world_h = v_rows
                             map_view.stations = stations
                             map_view.dots = {ics_id: (station.x + station.w // 2, station.y + station.h // 2) for ics_id, station in stations.items()}
-                            # im so sorry i just want it to work
+
+                            map_view.cam_x = int(fx * v_cols - map_view.cols / 2)
+                            map_view.cam_y = int(fy * v_rows - map_view.rows / 2)
                             map_view._dirty = True
+
                     elif key == readchar.key.UP:
                         map_view.move_cam(0, -1)
                     elif key == readchar.key.DOWN:
