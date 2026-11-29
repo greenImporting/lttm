@@ -24,12 +24,12 @@ class Station:
     station_sprite: list[list[str]]
 
 class Builder:
-    def __init__(self, cols: int, rows: int):
+    def __init__(self, cols: int, rows: int, scale: float = 2.0):
         self.cols = cols
         self.rows = rows
         self.station_w = 35
         self.station_h = 20
-        self.padding = 0 # unused
+        self.scale = scale
 
     def _wrap(self, text: str, width: int) -> list:
         # text wrapping for station text | AI assisted function
@@ -113,24 +113,28 @@ class Builder:
         lat_span = lat_max - lat_min
         lon_span = lon_max - lon_min
 
-        x = (lon - lon_min) / lon_span * cols if lon_span else cols / 2
-        y = (lat_max - lat) / lat_span * rows if lat_span else rows / 2
+        x_fraction = (lon - lon_min) / lon_span if lon_span else 0.5
+        y_fraction = (lat_max - lat) / lat_span if lat_span else 0.5
 
-        return int(x), int(y * 0.5) # terminal cells are 2:1 h:w, so *0.5 to make a square
 
-    def build_station_sprite(self, w: int, h: int, title="", rows=None) -> list[list[str]] | None:
+        return int(x_fraction * (cols - 1)), int((y_fraction * (rows - 1)) * 0.5) # terminal cells are 2:1 h:w, so *0.5 to make a square
+
+    def build_station_sprite(self, w: int, h: int, title="", rows: list[str] | None =None) -> list[list[str]] | None:
         # builds zoomed in station borders
         rows = rows or []
-
+        text = ([title] if title else []) + rows
+        
+        wrap_width = max((len(line) for line in text), default=1) # praise da llms
+        wrapped_text = []
+        for line in text:
+            wrapped_text.extend(self._wrap(line, wrap_width))
+        
+        w = wrap_width + 2 # + 2 for border
+        h = len(wrapped_text) + 2
+    
         if w < 2 or h < 2:
             return
-        
-        inner_w = w - 2
-        inner_h = h - 2
-
-        if inner_w <= 0 or inner_h <= 0:
-            return
-
+    
         # - draw stations
         station_sprite = [[" "] * w for _ in range(h)] # build 2d array
         for i in range(w):
@@ -145,19 +149,10 @@ class Builder:
         station_sprite[h - 1][0] = "└"
         station_sprite[h - 1][w - 1] = "┘"
 
-        stations_text = []
-        if title:
-            stations_text.append(title)
-        stations_text.extend(rows)
+        for row, line in enumerate(wrapped_text, start=1):
+            for col, char in enumerate(line, start=1):
+                station_sprite[row][col] = char 
 
-        wrapped_text = []
-        for line in stations_text:
-            wrapped_text.extend(self._wrap(line, inner_w))
-        
-        for row, line in enumerate(wrapped_text[:inner_h]):
-            for col, char in enumerate(line[:inner_w]):
-                station_sprite[row + 1][col + 1] = char # +1 to skip border
-        
         return station_sprite
 
     def _format_station_rows(self, station_list: list[dict]) -> list[str]:
@@ -183,12 +178,10 @@ class Builder:
     def _build_one_station(self, ics_id: str, lat: float, lon: float, entry: dict,
         bounds: tuple[float,float,float,float], station_w: int, station_h: int) -> Station | None:
     #yuck! FIX THIS ^
-            cols = self.cols
-            rows = (self.rows) * 2 # _project halves rows, so *2 to compensate
+            virtual_cols = max(1, int(self.cols * self.scale))
+            virtual_rows = max(1, int(self.rows * self.scale))
 
-            cx, cy = self._project(lat, lon, bounds, cols, rows)
-            x = cx - station_w // 2
-            y = cy - station_h // 2
+            cx, cy = self._project(lat, lon, bounds, virtual_cols, (virtual_rows * 2)) # cuz u remember we *0.5 earlier
 
             station_list = list(entry["stations"].values())
             if not station_list:
@@ -201,19 +194,28 @@ class Builder:
             if sprite is None:
                 return None
             
+            station_w = len(sprite[0])
+            station_h = len(sprite)
+
+            x = cx - station_w // 2
+            y = cy - station_h // 2
             return Station(x, y, station_w, station_h, sprite)
             
 
 
-    def add_stations_from_ics(self, ics_data: dict, station_w: int, station_h: int):
-        bounds = self._compute_geo_bounds(ics_data)
-
+    def add_stations_from_ics(self, ics_data: dict, station_w: int, station_h: int,
+        bounds: tuple[float,float,float,float] | None = None, centroids: dict | None = None):
+    # ive done it again :/
         if bounds is None:
-            return []
+            bounds = self._compute_geo_bounds(ics_data)
+        if bounds is None:
+            return {}
         
+        if centroids is None:
+            centroids = self._ics_centroids(ics_data)
+
         stations = {}
 
-        centroids = self._ics_centroids(ics_data)
         for ics_id, (lat, lon) in centroids.items():
             entry = ics_data[ics_id]
             station = self._build_one_station(ics_id, lat, lon, entry, bounds, station_w, station_h)
@@ -335,6 +337,8 @@ class Map:
                 q.put("q")
             elif key.lower() == "z":
                 q.put("z")
+            elif key in ("=", "-"):
+                q.put(key)
 
     def start(self) -> None:
         # check os's clear function
@@ -368,7 +372,11 @@ def start_map(ics_station_statuses, line_statuses):
     builder = Builder(map_cols, map_rows)
     map_view = Map(map_cols, map_rows)
 
-    stations = builder.add_stations_from_ics(ics_station_statuses, builder.station_w, builder.station_h)
+    # calcing/caching bounds and centroids once to support change of scale factor
+    bounds = builder._compute_geo_bounds(ics_station_statuses)
+    centroids = builder._ics_centroids(ics_station_statuses)
+
+    stations = builder.add_stations_from_ics(ics_station_statuses, builder.station_w, builder.station_h, bounds=bounds, centroids=centroids)
 
     map_view.register_stations(stations)
     map_view.start()
@@ -385,6 +393,16 @@ def start_map(ics_station_statuses, line_statuses):
                     elif key == "z":
                         with map_view._lock:
                             map_view.cam_zoomed = not map_view.cam_zoomed
+                            map_view._dirty = True
+                    elif key in ("=", "-"):
+                        builder.scale = max(0.5, builder.scale + (0.5 if key == "=" else -0.5)) #hello llm
+
+                        stations = builder.add_stations_from_ics(ics_station_statuses, builder.station_w, builder.station_h, bounds=bounds, centroids=centroids)
+
+                        with map_view._lock:
+                            map_view.stations = stations
+                            map_view.dots = {ics_id: (station.x + station.w // 2, station.y + station.h // 2) for ics_id, station in stations.items()}
+                            # im so sorry i just want it to work
                             map_view._dirty = True
                     elif key == readchar.key.UP:
                         map_view.move_cam(0, -1)

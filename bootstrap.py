@@ -16,7 +16,7 @@ files = [
 
 def env_exists() -> bool:
     """checks if necessary files exist, touch and fill if not"""
-    print("checking for .env
+    print("checking for .env")
     for file, template in files:
         file.parent.mkdir(parents=True, exist_ok=True)
         if not file.exists():
