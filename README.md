@@ -20,7 +20,7 @@ currently covers areas such as the tube lines, liz line, overground, dlr and tra
 
 [x] sync data to map
 
-[ ] optional map updates (update w/ button press, on next map update, w/ 1+ min debounce)
+[ ] cursor/crosshair/selection to expand for description | show expandable with ○ and ●
 
 [x] zoom function
 

@@ -123,7 +123,7 @@ class Builder:
         # builds zoomed in station borders
         text = rows or []
         
-        wrap_width = max((len(line) for line in text), default=1) # praise da llms
+        wrap_width = 30 #TODO: setting
         wrapped_text = []
         for line in text:
             wrapped_text.extend(self._wrap(line, wrap_width))
@@ -246,6 +246,7 @@ class Map:
         self.cam_zoomed = False
 
         self.stations = {}
+
     
     def replace_station(self, ics_id: str, lat: float, lon: float, entry: dict,
     bounds: tuple[float,float,float,float], station_w: int, station_h: int, builder: Builder) -> None:
@@ -272,9 +273,13 @@ class Map:
     
     def move_cam(self, dx: int, dy: int) -> None:
         with self._lock:
-            self.cam_x += dx
-            self.cam_y += dy
+            max_x = max(0, self.world_w - self.cols)
+            max_y = max(0, self.world_h - self.rows)
+
+            self.cam_x = max(0, min(self.cam_x + dx, max_x))
+            self.cam_y = max(0, min(self.cam_y + dy, max_y))
             self._dirty = True
+
     
     def set_world_size(self, world_w: int, world_h: int) -> None:
         with self._lock:
@@ -284,9 +289,13 @@ class Map:
     def center_on(self, wx: float, wy: float) -> None:
         # centers the cam on specific world coordinate
         with self._lock:
-            self.cam_x = int(wx - self.cols // 2)
-            self.cam_y = int(wy - self.rows // 2)
+            max_x = max(0, self.world_w - self.cols)
+            max_y = max(0, self.world_h - self.rows)
+
+            self.cam_x = max(0, min(int(wx - self.cols // 2), max_x))
+            self.cam_y = max(0, min(int(wy - self.rows // 2), max_y))
             self._dirty = True
+
     
     def render_map(self) -> None:
         with self._lock:
@@ -328,11 +337,14 @@ class Map:
                         for sprite_x in range(x0, x1): #walks visible columns of sprites
                             self._grid[grid_y][sx + sprite_x] = sprite_row[sprite_x]
 
-            # TODO: add helper bar on bottom w/ keybinds and last update.
+            
+            footer = f"lttm | arrows: move 1x | wasd: move 5x | z: toggle zoom | -/=: scale | stations displayed: {len(self.stations)} | q: quit"
+            footer = footer[:self.cols].ljust(self.cols)
+
             border = "┼" + "─" * self.cols + "┼"
             output = [border]
             output.extend("│" + "".join(row) + "│" for row in self._grid)
-            output.append(border)
+            output.extend(["│" + footer + "│", border])
             sys.stdout.write("\x1b[H" + "\n".join(output))
             sys.stdout.flush()
 
@@ -382,7 +394,7 @@ def start_map(ics_station_statuses, line_statuses):
 
     # amount of -2 to compensate for added border
     map_cols = term_w - 2
-    map_rows = term_h - 2
+    map_rows = term_h - 3 #+ -1 for footer
 
     # term w & h usage: _project,
     # cols and rows usage: _grid drawing, render map
