@@ -1,69 +1,45 @@
+import logging
+import threading
+import os
+import readchar
+import queue
 import sys
 import shutil
-import os
 import time
-import readchar
-import threading
-import queue
-import math
-import logging
 from dataclasses import dataclass
 
-#TODO LIST:
-# - actually just fix formatting overall
-#   ^ 3+ stations break it, formatting for station names is TERRIBLE!!
-# - test and measure performance for large amount of objects
-# - zooming logic (1 -> 16x~ only)
+# refactor changes:
+# help
+# SUPER DUPER L33TCODE SAFE PROGRAMMING TYPE HINTS
+# setting terminal size on start, and not owned by Map
+
 logger = logging.getLogger(__name__)
 
 @dataclass
-# note4self:
-# @dataclass is a decorator that auto generates init, repr and eq from calss level type
-# annotated attributes.
-# learnt this trick from a plumber
 class Station:
     x: int
     y: int
     w: int
     h: int
     station_sprite: list[list[str]]
-class Map:
-    def __init__(self):
-        tsize = shutil.get_terminal_size(fallback=(80,30))
-        self.w = tsize.columns
-        self.h = tsize.lines
 
-        self._lock = threading.Lock()
-        self._stop = threading.Event()
-        self._dirty = True
+class Builder:
+    def __init__(self, cols: int, rows: int):
+        self.cols = cols
+        self.rows = rows
+        self.station_w = 35
+        self.station_h = 20
+        self.padding = 0 # unused
 
-        self.stations = {} #station_id-> Station
-
-        self.cam_xpos = 0
-        self.cam_ypos = 0
-        self.zoomed = False
-
-
-        # preallocating render buffers
-        # when resize logic comes round ( later icba now,)
-        # reallocate grid, blank row, col rows etc inside render_map when 
-        # shutils terminal size changes 
-        self._cols = self.w - 2
-        self._rows = self.h - 2
-        self._grid = [[''] * self._cols for _ in range(self._rows)]
-        self._blank_row = [' '] * self._cols
-
-
-    def _wrap(self, text: str, width):
-        # wrap text where text needs wrapped. assisted here
-
+    def _wrap(self, text: str, width: int) -> list:
+        # text wrapping for station text | AI assisted function
         if width <= 0:
             return []
         
         words = str(text).split()
 
         if not words:
-            return [""]
+            return[""]
         
         current = ""
         lines = []
@@ -71,82 +47,92 @@ class Map:
         for word in words:
             if not current:
                 while len(word) > width:
-                    #lines.append(word[:width])
+                    # :width AND width: WORKS. if it aint broke dont fix it
                     lines.append(word[:width])
                     word = word[width:]
                 current = word
+
             elif len(current) + 1 + len(word) <= width:
                 current += " " + word
+            
             else:
                 lines.append(current)
                 while len(word) > width:
                     lines.append(word[width:])
                     word = word[width:]
                 current = word
+            
         if current:
             lines.append(current)
         return lines
 
-    def _compute_geo_bounds(self, ics_data):
-        lats, lons = [], []
+    def _compute_geo_bounds(self, ics_data: dict) -> tuple[float, float, float, float] | None:
+        lats, lons = [],[]
         for entry in ics_data.values():
-            for stn in entry["stations"].values():
-                lat, lon = stn.get("lat"), stn.get("lon")
+            for station in entry["stations"].values():
+                lat, lon = station.get("lat"), station.get("lon")
+
                 if lat is None or lon is None:
                     continue
+
                 lats.append(lat)
                 lons.append(lon)
+        
         if not lats:
-            # no lats = no lons aswel
-            logger.warning(f"returning default vAlues")
-            return 0.0,1.0,0.0,1.0 
+            logger.warning(f"no lats/lons")
+            return None
+
         return min(lats), max(lats), min(lons), max(lons)
+    
+    def _ics_centroids(self, ics_data: dict) -> dict:
+        # means lat/lon of each ics station (av. if multiple stations)
+        out = {}
+        for ics, entry in ics_data.items():
+            lats, lons = [],[]
 
+            for station in entry["stations"].values():
+                lat, lon = station.get("lat"), station.get("lon")
 
-    def _project(self, lat,lon, bounds, cols, rows):
+                if lat is None or lon is None:
+                    continue
+
+                lats.append(lat)
+                lons.append(lon)
+            
+            if not lats:
+                logger.warning("no lats/lons")
+                continue
+
+            out[ics] = (sum(lats)/len(lats), sum(lons)/len(lons))
+        return out
+
+    def _project(self, lat: float, lon: float, bounds: tuple[float,float,float,float], cols: int, rows: int) -> tuple[int, int]:
+        # convert lat/lon to coords
+
         lat_min, lat_max, lon_min, lon_max = bounds
-        lon_span = lon_max- lon_min
         lat_span = lat_max - lat_min
+        lon_span = lon_max - lon_min
+
         x = (lon - lon_min) / lon_span * cols if lon_span else cols / 2
         y = (lat_max - lat) / lat_span * rows if lat_span else rows / 2
 
-        #guard against zero span bounds
-        return int(x), int(y * 0.5) # terminal makes it funky when not *0.5
+        return int(x), int(y * 0.5) # terminal cells are 2:1 h:w, so *0.5 to make a square
 
-    def _ics_centroids(self, ics_data):
-        # means the lat and lon of each ics station (average centre if multiple staions)
-        out = {}
-        for ics, entry in ics_data.items():
-            lats = []
-            longs = []
-
-            for station in entry["stations"].values():
-                lat = station.get("lat")
-                lon = station.get("lon")
-                if lat is not None and lon is not None:
-                    lats.append(lat)
-                    longs.append(lon)
-            
-            if lats: # if no lon then no lat
-                out[ics] = (
-                    sum(lats) / len(lats),
-                    sum(longs) / len(longs)
-                )
-        return out
-
-    def build_station(self, w, h, title="", rows=None):
+    def build_station_sprite(self, w: int, h: int, title="", rows=None) -> list[list[str]] | None:
+        # builds zoomed in station borders
         rows = rows or []
 
         if w < 2 or h < 2:
-            return #refuse service
+            return
         
         inner_w = w - 2
         inner_h = h - 2
 
         if inner_w <= 0 or inner_h <= 0:
             return
-        
-        station_sprite = [[" "] * w for _ in range(h)]
+
+        # - draw stations
+        station_sprite = [[" "] * w for _ in range(h)] # build 2d array
         for i in range(w):
             station_sprite[0][i] = "─"
             station_sprite[h-1][i] = "─"
@@ -159,148 +145,182 @@ class Map:
         station_sprite[h - 1][0] = "└"
         station_sprite[h - 1][w - 1] = "┘"
 
-        station_text = []
+        stations_text = []
         if title:
-            station_text.append(title)
-        station_text.extend(rows)
+            stations_text.append(title)
+        stations_text.extend(rows)
+
+        wrapped_text = []
+        for line in stations_text:
+            wrapped_text.extend(self._wrap(line, inner_w))
         
-        wrappedt = []
-        for line in station_text:
-            wrappedt.extend(self._wrap(line, inner_w))
-
-        for row, line in enumerate(wrappedt[:inner_h]):
-            for col, ch in enumerate(line[:inner_w]):
-                station_sprite[row + 1][col + 1] = ch #+1 to skip bordr
-
+        for row, line in enumerate(wrapped_text[:inner_h]):
+            for col, char in enumerate(line[:inner_w]):
+                station_sprite[row + 1][col + 1] = char # +1 to skip border
+        
         return station_sprite
 
-    def draw_station(self, station_id_ics, xpos, ypos, w, h, title="", rows=None):
+    def _format_station_rows(self, station_list: list[dict]) -> list[str]:
+        # there isnt really much customisation i can do in the terminal...
+        rows = []
 
-        station_sprite = self.build_station(w, h, title, rows)
-        if station_sprite is None:
-            logger.warning(f"build_station returned None for {station_id_ics}, ({w}x{h})")
-            return
+        for station in station_list:
+            # assisted here
+            name = station.get("common_name") or "Unnamed station" # 
+            lines = ", ".join(station.get("lines", [])) or "N/A"
+            modes = ", ".join(station.get("modes", [])) or "N/A"
+            status = station.get("status") or "unknown" 
 
-        with self._lock:
-            self.stations[station_id_ics] = Station(xpos,ypos,w,h,station_sprite)
-            self._dirty = True
+            rows.extend([
+                f"● {name}",
+                f"  {lines}  ·  {modes}",
+                f"  Status: {status}",
+                "",
+            ])
         
-        logger.info(f"stored station {station_id_ics}, total={len(self.stations)}")
+        return rows
+    
+    def _build_one_station(self, ics_id: str, lat: float, lon: float, entry: dict,
+        bounds: tuple[float,float,float,float], station_w: int, station_h: int) -> Station | None:
+    #yuck! FIX THIS ^
+            cols = self.cols
+            rows = (self.rows) * 2 # _project halves rows, so *2 to compensate
 
-    def draw_ics_stations(self, ics_data, tlx=1, tly=1, station_w=40, station_h=12, padding=1):
-        logger.info(f"draw_ics_stations: received {len(ics_data)} ICS entries")
-
-        cols = self.w - 2
-        rows = (self.h -2) * 2 # * 2 bc y was halved
-        bounds = self._compute_geo_bounds(ics_data)
-        centroids = self._ics_centroids(ics_data)
-
-        logger.info(f"draw_ics_stations: bounds={bounds}, centroids={len(centroids)}")
-
-        for ics, (lat,lon) in centroids.items():
-            cx,cy = self._project(lat,lon,bounds, cols, rows) #centre x and y
-            # now anchor box at its centre
+            cx, cy = self._project(lat, lon, bounds, cols, rows)
             x = cx - station_w // 2
             y = cy - station_h // 2
-            
-            stn_rows = []
-            ics_entry = ics_data[ics]
-            stations_dict = ics_entry["stations"]
-            stations_list = list(stations_dict.values())
-            if not stations_list:
-                continue #nextiteration
 
+            station_list = list(entry["stations"].values())
+            if not station_list:
+                return None
 
-            title = stations_list[0].get("common_name", "")
-
-            for stati in stations_list:
-                if len(stations_list) > 1:
-                    stn_rows.append(stati.get("common_name", "")) # can switch to using lookup table for common names (less reliance)
-                stn_rows.append("lines: "+ ", ".join(stati.get("lines", [])))
-                stn_rows.append("modes: "+", ".join(stati.get("modes", [])))
-                stn_rows.append(f"status: {stati.get('status') or '?'}")
-                stn_rows.append(f"desc: {stati.get('desc') or '?'}")
-            
-            logger.info(f"drawing {ics} at ({x},{y}), with size {station_w}x{station_h} ")
-            self.draw_station(ics, x, y, station_w, station_h, title, stn_rows)
+            title = station_list[0].get("common_name", "")
+            text_rows = self._format_station_rows(station_list)
         
-        logger.info(f"draw_ics_stations: built {len(self.stations)} station boxes")
+            sprite = self.build_station_sprite(station_w, station_h, title, text_rows)
+            if sprite is None:
+                return None
+            
+            return Station(x, y, station_w, station_h, sprite)
+            
 
+
+    def add_stations_from_ics(self, ics_data: dict, station_w: int, station_h: int):
+        bounds = self._compute_geo_bounds(ics_data)
+
+        if bounds is None:
+            return []
+        
+        stations = {}
+
+        centroids = self._ics_centroids(ics_data)
+        for ics_id, (lat, lon) in centroids.items():
+            entry = ics_data[ics_id]
+            station = self._build_one_station(ics_id, lat, lon, entry, bounds, station_w, station_h)
+
+            if station is not None:
+                stations[ics_id] = station
+
+        return stations
+
+class Map:
+    def __init__(self, cols: int, rows: int):
+        self._lock = threading.Lock()
+        self._stop = threading.Event() #shared shutdown flag
+        self._dirty = True
+
+        self.cols = cols
+        self.rows = rows
+
+        self._grid = [[''] * self.cols for _ in range(self.rows)]
+        self._blank_row = [' '] * self.cols
+        self.dots: dict[str, tuple[int, int]] = {} # <- magic (ai)
+
+
+        self.cam_x = 0
+        self.cam_y = 0
+        self.cam_zoomed = False
+
+        self.stations = {}
     
-    def render_map(self):
-        # logger.info(f"render_map: dirty={self._dirty}, stations={len(self.stations)}, grid={self._cols}x{self._rows}")
-        
-        # # reuse grid and clea via slice assign
+    def replace_station(self, ics_id: str, lat: float, lon: float, entry: dict,
+    bounds: tuple[float,float,float,float], station_w: int, station_h: int, builder: Builder) -> None:
+    # how original 🙄, fix w/ build one station
+        station = builder._build_one_station(ics_id, lat, lon, entry, bounds, station_w, station_h)
+
+        with self._lock:
+            if station is not None:
+                self.stations[ics_id] = station
+            else:
+                self.stations.pop(ics_id, None)
+            self._dirty = True
+    
+    def register_stations(self, stations: dict[str, Station]) -> None:
+        # bulk add stations
+        with self._lock:
+            self.stations.update(stations)
+            for ics_id, station in stations.items():
+                self.dots[ics_id] = (
+                    station.x + station.w // 2,
+                    station.y + station.h // 2,
+                ) # setting up dot location for zoom feat. yes assisted
+            self._dirty = True
+    
+    def move_cam(self, dx: int, dy: int) -> None:
+        with self._lock:
+            self.cam_x += dx
+            self.cam_y += dy
+            self._dirty = True
+    
+    def render_map(self) -> None:
         with self._lock:
             if not self._dirty:
                 return
             self._dirty = False
-            cam_x, cam_y = self.cam_xpos, self.cam_ypos
-            stations = list(self.stations.values())
 
-            grid = self._grid
-            cols = self._cols
-            rowns_n = self._rows
-            
-            for row in grid:
+            cam_x, cam_y = self.cam_x, self.cam_y
+
+            for row in self._grid:
                 row[:] = self._blank_row
-                # copied template list contents (no per row allocation)
-
-            for station in stations:
-                sx = station.x - cam_x
-                sy = station.y - cam_y
-                # sx/sy = screen xpos/screen ypos
-
-                if sx >= cols or sy >= rowns_n or sx+station.w <= 0 or sy + station.h <= 0:
-                    continue # cull if fully off screen
             
-                x0 = max(0,-sx)
-                y0 = max(0,-sy)
-                x1 = min(station.w, cols - sx)
-                y1 = min(station.h, rowns_n - sy)
+            if not self.cam_zoomed:
+                for x, y in self.dots.values():
+                    screen_x = x - cam_x
+                    screen_y = y - cam_y
 
-                for row_y in range(y0, y1): #walk visible rows of sspirets
-                    grid_y = sy + row_y
-                    row = station.station_sprite[row_y]
-                    for row_x in range(x0,x1):
-                        grid[grid_y][sx+ row_x] = row[row_x] # screen col, rx = sprite col
+                    if 0 <= screen_x < self.cols and 0 <= screen_y < self.rows:
+                        self._grid[screen_y][screen_x] = "●" #draws if screen coords are visible
+            
+            else:
+                for station in self.stations.values():
+                    sx = station.x - cam_x
+                    sy = station.y - cam_y
+                    # sx/sy = screen xpos/screen ypos
+                
+                    if sx >= self.cols or sy >= self.rows or sx + station.w <= 0 or sy + station.h <=0:
+                        continue #culling if off screen
+                        
+                    x0 = max(0, -sx)
+                    y0 = max(0, -sy)
+                    x1 = min(station.w, self.cols - sx)
+                    y1 = min(station.h, self.rows - sy)
 
-            top = "┼" + "─" * cols + "┼"
-            #TODO: add little help module at bottom 
-            # f"arrows to pan | {time.strftime("%H:%M:%S")}"
-            ouptut = [top]
-            for row in grid:
-                ouptut.append("│" + "".join(row) + "│")
-            ouptut.append(top)
-            sys.stdout.write("\x1b[H"+ "\n".join(ouptut)) #ansi escape code
+                    for sprite_y in range(y0, y1): #walk visible row of sprites
+                        grid_y = sy + sprite_y
+                        sprite_row = station.station_sprite[sprite_y]
+
+                        for sprite_x in range(x0, x1): #walks visible columns of sprites
+                            self._grid[grid_y][sx + sprite_x] = sprite_row[sprite_x]
+
+            # TODO: add helper bar on bottom w/ keybinds and last update.
+            border = "┼" + "─" * self.cols + "┼"
+            output = [border]
+            output.extend("│" + "".join(row) + "│" for row in self._grid)
+            output.append(border)
+            sys.stdout.write("\x1b[H" + "\n".join(output))
             sys.stdout.flush()
 
-    def move_cam(self, dx, dy):
-        with self._lock:
-            self.cam_xpos += dx
-            self.cam_ypos += dy
-            self._dirty = True
-
-    
-    def start(self):
-        #check linjuxw/window
-        os.system('cls' if os.name == 'nt' else 'clear')
-        sys.stdout.write("\x1b[?25l") # hides cursor
-
-        self._keys = queue.Queue() #Q4KEYS
-        self._thread = threading.Thread(target=self._listen, args=(self._keys, self._stop), daemon=True)
-        self._thread.start()
-
-    def update_station(self, station_id, xpos, ypos, w, h, title="", rows=None):
-        station_sprite = self.build_station(w,h,title,rows)
-        if station_sprite is None:
-            return
-        with self._lock:
-            self.stations[station_id] = Station(xpos,ypos,w,h,station_sprite)
-            self._dirty = True
-        
-
-    def _listen(self, q, stop):
+    def _listen(self, q, stop: threading.Event) -> None:
         while not stop.is_set():
             key = readchar.readkey()
             if key in (
@@ -316,44 +336,69 @@ class Map:
             elif key.lower() == "z":
                 q.put("z")
 
-    def stop(self):
+    def start(self) -> None:
+        # check os's clear function
+        os.system('cls' if os.name == 'nt' else 'clear')
+        sys.stdout.write("\x1b[?25l") # hides cursor
+
+        self._keys = queue.Queue() #Queue for KEYS
+        self._thread = threading.Thread(target=self._listen, args=(self._keys, self._stop), daemon=True)
+        self._thread.start()
+
+
+    def stop(self) -> None: #look at
         self._stop.set()
         sys.stdout.write("\x1b[H")
+        os.system('cls' if os.name == 'nt' else 'clear')
         sys.stdout.write("\x1b[?25h\n")# shows cursor
-
+        print("thanks for using lttm, hope you enjoyed!")
+    
 
 def start_map(ics_station_statuses, line_statuses):
-    murp = Map()
-    murp.draw_ics_stations(ics_station_statuses)
-    murp.start()
-    try:
-    # caches all but queue to gaurantee murp stops
-        while not murp._stop.is_set():
-        # main loop that runs forevre till interruption 
+    t_size = shutil.get_terminal_size(fallback=(80,30))
+    term_w = t_size.columns
+    term_h = t_size.lines
+
+    # amount of -2 to compensate for added border
+    map_cols = term_w - 2
+    map_rows = term_h - 2
+
+    # term w & h usage: _project,
+    # cols and rows usage: _grid drawing, render map
+    builder = Builder(map_cols, map_rows)
+    map_view = Map(map_cols, map_rows)
+
+    stations = builder.add_stations_from_ics(ics_station_statuses, builder.station_w, builder.station_h)
+
+    map_view.register_stations(stations)
+    map_view.start()
+
+    try: 
+        while not map_view._stop.is_set():
             try:
                 while True:
-                # drains every pending key ( no more backlog)
-                    keyi = murp._keys.get_nowait()
-                    if keyi == "q":
-                        murp._stop.set()
+                    key = map_view._keys.get_nowait()
+
+                    if key == "q":
+                        map_view._stop.set()
                         break
-                    if keyi == "z":
-                        murp.zoomed = not murp.zoomed
-                        murp._dirty = True
-                        # zoom feature
-                        pass
-                    if keyi == readchar.key.UP:
-                        murp.move_cam(0, -1)
-                    elif keyi == readchar.key.DOWN:
-                        murp.move_cam(0, 1)
-                    elif keyi == readchar.key.LEFT:
-                        murp.move_cam(-1, 0)
-                    elif keyi == readchar.key.RIGHT:
-                        murp.move_cam(1, 0)
+                    elif key == "z":
+                        with map_view._lock:
+                            map_view.cam_zoomed = not map_view.cam_zoomed
+                            map_view._dirty = True
+                    elif key == readchar.key.UP:
+                        map_view.move_cam(0, -1)
+                    elif key == readchar.key.DOWN:
+                        map_view.move_cam(0, 1)
+                    elif key == readchar.key.LEFT:
+                        map_view.move_cam(-1, 0)
+                    elif key == readchar.key.RIGHT:
+                        map_view.move_cam(1, 0)
+
             except queue.Empty:
                 pass
 
-            murp.render_map()
+            map_view.render_map()
             time.sleep(0.05)
     finally:
-        murp.stop()
+        map_view.stop()

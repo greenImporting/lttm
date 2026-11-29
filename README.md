@@ -16,18 +16,17 @@ currently covers areas such as the tube lines, liz line, overground, dlr and tra
 
 [x] ability to pull data from open apis
 
-
 [x] show map
 
 [x] sync data to map
 
 [ ] optional map updates (update w/ button press, on next map update, w/ 1+ min debounce)
 
-[ ] zoom function
+[x] zoom function
 
-[ ] cleanup and be user friendly
+[~] cleanup and be user friendly
 
 [ ] fix usage and publish
 
 ### ai usage disclosures
-deepseek ai (~ 4/10/26) was used to aid map production
+deepseek ai (~ 4/10/26) and gpt-6 luna (~ 29/11/26) was used to aid map production
