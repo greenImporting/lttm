@@ -19,9 +19,8 @@ logger = logging.getLogger(__name__)
 class Station:
     x: int
     y: int
-    w: int
-    h: int
-    station_sprite: list[list[str]]
+    card_rows: list[str]
+    station_sprite: list[list[str]] | None = None
 
 class Builder:
     def __init__(self, cols: int, rows: int, scale: float = 2.0):
@@ -189,16 +188,16 @@ class Builder:
             title = station_list[0].get("common_name", "")
             text_rows = self._format_station_rows(station_list)
         
-            sprite = self.build_station_sprite(station_w, station_h, title, text_rows)
-            if sprite is None:
-                return None
+            # sprite = self.build_station_sprite(station_w, station_h, title, text_rows)
+            # if sprite is None:
+            #     return None
             
-            station_w = len(sprite[0])
-            station_h = len(sprite)
+            # station_w = len(sprite[0])
+            # station_h = len(sprite)
 
-            x = cx - station_w // 2
-            y = cy - station_h // 2
-            return Station(x, y, station_w, station_h, sprite)
+            # x = cx - station_w // 2
+            # y = cy - station_h // 2
+            return Station(cx, cy, text_rows)
             
 
 
@@ -225,7 +224,9 @@ class Builder:
         return stations
 
 class Map:
-    def __init__(self, cols: int, rows: int):
+    def __init__(self, cols: int, rows: int, builder: Builder):
+        self.builder = builder
+
         self._lock = threading.Lock()
         self._stop = threading.Event() #shared shutdown flag
         self._dirty = True
@@ -265,10 +266,7 @@ class Map:
         with self._lock:
             self.stations.update(stations)
             for ics_id, station in stations.items():
-                self.dots[ics_id] = (
-                    station.x + station.w // 2,
-                    station.y + station.h // 2,
-                ) # setting up dot location for zoom feat. yes assisted
+                self.dots[ics_id] = (station.x, station.y)
             self._dirty = True
     
     def move_cam(self, dx: int, dy: int) -> None:
@@ -308,34 +306,46 @@ class Map:
             for row in self._grid:
                 row[:] = self._blank_row
             
-            if not self.cam_zoomed:
-                for x, y in self.dots.values():
-                    screen_x = x - cam_x
-                    screen_y = y - cam_y
+            for x, y in self.dots.values():
+                screen_x = x - cam_x
+                screen_y = y - cam_y
 
-                    if 0 <= screen_x < self.cols and 0 <= screen_y < self.rows:
-                        self._grid[screen_y][screen_x] = "●" #draws if screen coords are visible
+                if 0 <= screen_x < self.cols and 0 <= screen_y < self.rows:
+                    self._grid[screen_y][screen_x] = "●" #draws if screen coords are visible
             
-            else:
-                for station in self.stations.values():
-                    sx = station.x - cam_x
-                    sy = station.y - cam_y
-                    # sx/sy = screen xpos/screen ypos
+            if self.cam_zoomed:
+                # SHOW CARD FOR STATION NEAREST CENTER OF VIEWD. ASSISTED
+                view_x = cam_x + self.cols // 2
+                view_y = cam_y + self.rows // 2
+
+                def _distance_sqrd(station):
+                    dx = station.x - view_x
+                    dy = station.y - view_y
+                    return dx**2 + dy **2
                 
-                    if sx >= self.cols or sy >= self.rows or sx + station.w <= 0 or sy + station.h <=0:
-                        continue #culling if off screen
-                        
-                    x0 = max(0, -sx)
-                    y0 = max(0, -sy)
-                    x1 = min(station.w, self.cols - sx)
-                    y1 = min(station.h, self.rows - sy)
+                selected = min(self.stations.values(), key=_distance_sqrd, default=None)
 
-                    for sprite_y in range(y0, y1): #walk visible row of sprites
-                        grid_y = sy + sprite_y
-                        sprite_row = station.station_sprite[sprite_y]
+                if selected is not None:
+                    if selected.station_sprite is None:
+                        selected.station_sprite = self.builder.build_station_sprite(
+                            self.builder.station_w,self.builder.station_h, rows=selected.card_rows 
+                        )
+                    sprite = selected.station_sprite
+                    if sprite is not None:
+                        #find top left of station card
+                        sx = selected.x - len(sprite[0]) // 2 - cam_x
+                        sy = selected.y - len(sprite) // 2 - cam_y
 
-                        for sprite_x in range(x0, x1): #walks visible columns of sprites
-                            self._grid[grid_y][sx + sprite_x] = sprite_row[sprite_x]
+                        # convert card row to screen row, skips if offscreen
+                        for sprite_y, sprite_row in enumerate(sprite):
+                            grid_y = sy + sprite_y
+                            if not 0 <= grid_y < self.rows:
+                                continue
+
+                            for sprite_x, char in enumerate(sprite_row):
+                                grid_x = sx + sprite_x
+                                if 0 <= grid_x < self.cols:
+                                    self._grid[grid_y][grid_x] = char
 
             
             footer = f"lttm | arrows: move 1x | wasd: move 5x | z: toggle zoom | -/=: scale | stations displayed: {len(self.stations)} | q: quit"
@@ -399,7 +409,7 @@ def start_map(ics_station_statuses, line_statuses):
     # term w & h usage: _project,
     # cols and rows usage: _grid drawing, render map
     builder = Builder(map_cols, map_rows)
-    map_view = Map(map_cols, map_rows)
+    map_view = Map(map_cols, map_rows, builder)
 
     # calcing/caching bounds and centroids once to support change of scale factor
     bounds = builder._compute_geo_bounds(ics_station_statuses)
@@ -446,7 +456,7 @@ def start_map(ics_station_statuses, line_statuses):
                             map_view.world_w = v_cols
                             map_view.world_h = v_rows
                             map_view.stations = stations
-                            map_view.dots = {ics_id: (station.x + station.w // 2, station.y + station.h // 2) for ics_id, station in stations.items()}
+                            map_view.dots = {ics_id: (station.x, station.y) for ics_id, station in stations.items()}
 
                             map_view.cam_x = int(fx * v_cols - map_view.cols / 2)
                             map_view.cam_y = int(fy * v_rows - map_view.rows / 2)
