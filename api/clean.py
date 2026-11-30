@@ -59,7 +59,7 @@ def format_to_ics(cleaned_station_data):
             "lines": [line.get("id") for line in current_station.get("lines", [])],
             "modes": current_station.get("modes", []),
             "status": status.get("statusSeverity", "Good"), # if bad, tfl api will set status
-            "desc": status.get("statusSeverityDescription", "No reported disruption")
+            "desc": status.get("statusSeverityDescription") # empty = no display = less clutter
         }
     return outputer
 

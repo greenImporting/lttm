@@ -163,6 +163,7 @@ class Builder:
             lines = ", ".join(station.get("lines", [])) or "N/A"
             modes = ", ".join(station.get("modes", [])) or "N/A"
             status = station.get("status") or "unknown" 
+            desc = station.get("desc")
 
             rows.extend([
                 f"● {name}",
@@ -170,6 +171,11 @@ class Builder:
                 f"  Status: {status}",
                 "",
             ])
+            
+            if desc:
+                rows.append(f"  Description: {desc}")
+            
+            rows.append("")
         
         return rows
     
