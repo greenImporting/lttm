@@ -22,21 +22,16 @@ SECONDARY_API_KEY=98744cbbd2834560a76ac0043e7e264d
 ```
 ## milestones
 
-[x] ability to pull data from open apis
 
-[x] show map
-
-[x] sync data to map
-
-[ ] cursor/crosshair/selection to expand for description | show expandable with ○ and ●
-
-[ ] more fun data on footer
+[?] cursor/crosshair/selection to expand for description | show expandable with ○ and ●
 
 [x] zoom function
 
 [~] cleanup and be user friendly
 
 [ ] fix usage and publish
+
+[ ] way to show one line specifically
 
 ### ai usage disclosures
 deepseek ai (~ 4/10/26) and gpt-6 luna (~ 29/11/26) was used to aid map production

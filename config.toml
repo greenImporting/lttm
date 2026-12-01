@@ -1,5 +1,14 @@
-zoom_multiplier = 0.5 # it will break if you do <=0
+# it will break if you do <=0
+zoom_multiplier = 1
 
+# show if a line is national rail / dlr / tube etc
+show_transport_mode = false 
+
+# how fast you want to move around the map (5x is 5 chars per )
+movement_speed = 5
+
+# just how much extra space is beyond the stations before you hit the barrier
+barrier_padding = 15
 
 # optional
 min_terminal_rows = 30

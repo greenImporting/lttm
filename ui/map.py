@@ -18,7 +18,6 @@ with open("config.toml", "rb") as f:
     settings = tomllib.load(f)
 
 logger = logging.getLogger(__name__)
-
 MIN_COLS = settings["min_terminal_cols"]
 MIN_ROWS = settings["min_terminal_rows"]
 
@@ -173,8 +172,9 @@ class Builder:
             desc = station.get("desc")
 
             rows.extend([
-                f"● {name}",
-                f"  {lines}  ·  {modes}",
+                f"· {name}",
+                f"|| {lines}",
+                f"  {modes if settings["show_transport_mode"] else ""}"
                 f"  Status: {status}",
             ])
             
@@ -284,12 +284,13 @@ class Map:
             self._dirty = True
     
     def move_cam(self, dx: int, dy: int) -> None:
+        map_padding = settings["barrier_padding"]
         with self._lock:
             max_x = max(0, self.world_w - self.cols)
             max_y = max(0, self.world_h - self.rows)
 
-            self.cam_x = max(0, min(self.cam_x + dx, max_x))
-            self.cam_y = max(0, min(self.cam_y + dy, max_y))
+            self.cam_x = max(-map_padding, min(self.cam_x + dx, max_x+map_padding))
+            self.cam_y = max(-map_padding, min(self.cam_y + dy, max_y+map_padding))
             self._dirty = True
 
     
