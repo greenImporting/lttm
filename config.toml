@@ -1,0 +1,6 @@
+zoom_multiplier = 0.5 # it will break if you do <=0
+
+
+# optional
+min_terminal_rows = 30
+min_terminal_cols = 80

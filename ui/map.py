@@ -5,7 +5,8 @@ import readchar
 import queue
 import sys
 import shutil
-import time
+import tomllib
+from time import strftime, sleep
 from dataclasses import dataclass
 
 # refactor changes:
@@ -13,7 +14,13 @@ from dataclasses import dataclass
 # SUPER DUPER L33TCODE SAFE PROGRAMMING TYPE HINTS
 # setting terminal size on start, and not owned by Map
 
+with open("config.toml", "rb") as f:
+    settings = tomllib.load(f)
+
 logger = logging.getLogger(__name__)
+
+MIN_COLS = settings["min_terminal_cols"]
+MIN_ROWS = settings["min_terminal_rows"]
 
 @dataclass
 class Station:
@@ -169,7 +176,6 @@ class Builder:
                 f"● {name}",
                 f"  {lines}  ·  {modes}",
                 f"  Status: {status}",
-                "",
             ])
             
             if desc:
@@ -230,7 +236,7 @@ class Builder:
         return stations
 
 class Map:
-    def __init__(self, cols: int, rows: int, builder: Builder):
+    def __init__(self, cols: int, rows: int, builder: Builder, data_fetched_at: str):
         self.builder = builder
 
         self._lock = threading.Lock()
@@ -253,6 +259,8 @@ class Map:
         self.cam_zoomed = False
 
         self.stations = {}
+
+        self.data_fetched_at = data_fetched_at
 
     
     def replace_station(self, ics_id: str, lat: float, lon: float, entry: dict,
@@ -354,7 +362,12 @@ class Map:
                                     self._grid[grid_y][grid_x] = char
 
             
-            footer = f"lttm | arrows: move 1x | wasd: move 5x | z: toggle zoom | -/=: scale | stations displayed: {len(self.stations)} | q: quit"
+            footer = (
+                f"lttm | arrows: move 1x | wasd: move 5x | "
+                f"space: toggle card | scale: {self.builder.scale:.1f}x | "
+                f"stations: {len(self.stations)} | data fetched: {self.data_fetched_at}"
+                f" | q: quit"
+            )
             footer = footer[:self.cols].ljust(self.cols)
 
             border = "┼" + "─" * self.cols + "┼"
@@ -380,8 +393,8 @@ class Map:
             elif key.lower() == "q":
                 stop.set()
                 q.put("q")
-            elif key.lower() == "z":
-                q.put("z")
+            elif key.lower() == " ":
+                q.put(" ")
             elif key in ("=", "-"):
                 q.put(key)
 
@@ -401,25 +414,39 @@ class Map:
         os.system('cls' if os.name == 'nt' else 'clear')
         sys.stdout.write("\x1b[?25h\n")# shows cursor
         print("thanks for using lttm, hope you enjoyed!")
-    
+
+def wait_for_min_terminal_size() -> tuple[int, int]:
+    while True:
+        size = shutil.get_terminal_size(fallback=(80, 30))
+
+        if size.columns >= MIN_COLS and size.lines >= MIN_ROWS:
+            return size.columns, size.lines
+
+        input(
+            f"terminal too small: {size.columns}x{size.lines}. "
+            f"resize to at least {MIN_COLS}x{MIN_ROWS}, "
+            "then press enter (ctrl-c to quit): "
+        )
+
 
 def start_map(ics_station_statuses, line_statuses):
-    t_size = shutil.get_terminal_size(fallback=(80,30))
-    term_w = t_size.columns
-    term_h = t_size.lines
+    term_w, term_h = wait_for_min_terminal_size()
 
     # amount of -2 to compensate for added border
     map_cols = term_w - 2
     map_rows = term_h - 3 #+ -1 for footer
 
-    # term w & h usage: _project,
-    # cols and rows usage: _grid drawing, render map
+    zoom_multipier = settings["zoom_multiplier"]
+    # when data was fetched
+    data_fetched_at = strftime("%H:%M:%S")
+
     builder = Builder(map_cols, map_rows)
-    map_view = Map(map_cols, map_rows, builder)
+    map_view = Map(map_cols, map_rows, builder, data_fetched_at)
 
     # calcing/caching bounds and centroids once to support change of scale factor
     bounds = builder._compute_geo_bounds(ics_station_statuses)
     centroids = builder._ics_centroids(ics_station_statuses)
+
 
     stations = builder.add_stations_from_ics(ics_station_statuses, builder.station_w, builder.station_h, bounds=bounds, centroids=centroids)
 
@@ -442,13 +469,13 @@ def start_map(ics_station_statuses, line_statuses):
                     if key == "q":
                         map_view._stop.set()
                         break
-                    elif key == "z":
+                    elif key == " ":
                         with map_view._lock:
                             map_view.cam_zoomed = not map_view.cam_zoomed
-                            map_view._dirty = True
+                            map_view._dirty = True  
                     elif key in ("=", "-"):
                         # haiku 5.5 coming in clutch 
-                        builder.scale = max(0.5, builder.scale + (0.5 if key == "=" else -0.5)) #hello llm
+                        builder.scale = max(zoom_multipier, builder.scale + (zoom_multipier if key == "=" else -zoom_multipier)) #hello llm
 
                         v_cols = int(map_cols * builder.scale)
                         v_rows = int(map_rows * builder.scale)
@@ -492,6 +519,6 @@ def start_map(ics_station_statuses, line_statuses):
                 pass
 
             map_view.render_map()
-            time.sleep(0.05)
+            sleep(0.05)
     finally:
         map_view.stop()
