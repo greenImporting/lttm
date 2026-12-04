@@ -1,3 +1,11 @@
+# /- CONFIG -\
+# note: like any good program, it does not test if the settings are in bound. 
+
+
+# station card sizing (any exaggerated numbers will break it)
+station_width = 35
+station_height = 25
+
 # it will break if you do <=0
 zoom_multiplier = 1
 

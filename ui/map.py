@@ -27,8 +27,8 @@ class Builder:
     def __init__(self, cols: int, rows: int, scale: float = 2.0):
         self.cols = cols
         self.rows = rows
-        self.station_w = 35
-        self.station_h = 20
+        self.station_w = settings["station_width"]
+        self.station_h = settings["station_height"]
         self.scale = scale
 
     def _wrap(self, text: str, width: int) -> list:
