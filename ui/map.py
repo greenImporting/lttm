@@ -9,11 +9,6 @@ import tomllib
 from time import strftime, sleep
 from dataclasses import dataclass
 
-# refactor changes:
-# help
-# SUPER DUPER L33TCODE SAFE PROGRAMMING TYPE HINTS
-# setting terminal size on start, and not owned by Map
-
 with open("config.toml", "rb") as f:
     settings = tomllib.load(f)
 
@@ -199,16 +194,7 @@ class Builder:
 
             title = station_list[0].get("common_name", "")
             text_rows = self._format_station_rows(station_list)
-        
-            # sprite = self.build_station_sprite(station_w, station_h, title, text_rows)
-            # if sprite is None:
-            #     return None
             
-            # station_w = len(sprite[0])
-            # station_h = len(sprite)
-
-            # x = cx - station_w // 2
-            # y = cy - station_h // 2
             return Station(cx, cy, text_rows)
             
 
