@@ -15,6 +15,7 @@ with open("config.toml", "rb") as f:
 logger = logging.getLogger(__name__)
 MIN_COLS = settings["min_terminal_cols"]
 MIN_ROWS = settings["min_terminal_rows"]
+movement_speed = settings["movement_speed"]
 
 @dataclass
 class Station:
@@ -350,8 +351,8 @@ class Map:
 
             
             footer = (
-                f"lttm | arrows: move 1x | wasd: move 5x | "
-                f"space: toggle card | scale: {self.builder.scale:.1f}x | "
+                f"lttm | arrows: move 1x | wasd: move {movement_speed}x | "
+                f"space: toggle card | scale (-/=): {self.builder.scale:.1f}x | "
                 f"stations: {len(self.stations)} | data fetched: {self.data_fetched_at}"
                 f" | q: quit"
             )
@@ -485,13 +486,13 @@ def start_map(ics_station_statuses, line_statuses):
                     # wasd has the multiplier to make it go supa fast. TODO: add step as a setting
                     elif key.lower() in ("w", "a", "s", "d"):
                         if key.lower() == "w":
-                            map_view.move_cam(0, -5)
+                            map_view.move_cam(0, -movement_speed)
                         elif key.lower() == "s":
-                            map_view.move_cam(0, 5)
+                            map_view.move_cam(0, movement_speed)
                         elif key.lower() == "a":
-                            map_view.move_cam(-5, 0)
+                            map_view.move_cam(-movement_speed, 0)
                         else:  #d
-                            map_view.move_cam(5, 0)
+                            map_view.move_cam(movement_speed, 0)
 
                     elif key == readchar.key.UP:
                         map_view.move_cam(0, -1)

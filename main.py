@@ -17,6 +17,7 @@ console = Console()
 
 
 def first_run():
+
     with console.status("fetching line statuses...", spinner="dots"):
         cleaned_line_info = clean_line_statuses(line_statuses())
 
@@ -28,7 +29,10 @@ def first_run():
 
 
 if __name__ == "__main__":
-    print("welcome to lttm!")
+    console.print("welcome to lttm!")
+    console.print("the london terminal train map")
+    console.print("check out the [bold]README[/bold] for more info!")
+    print("\n")
     if not env_exists():
         logger.warning(".env file not found. Making file...")
         logger.warning("Please get your api keys at https://api-portal.tfl.gov.uk/ , fill them in and restart lttm. ")
