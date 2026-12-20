@@ -1,19 +1,22 @@
 from dotenv import load_dotenv
-import os
 import json
 import logging
+import os
+import sys
 from pathlib import Path
 
 load_dotenv()
 
-DP = Path("data/")
-
+if getattr(sys, "frozen", False):
+    data_dir = Path(sys._MEIPASS) / "data"
+else:
+    data_dir = Path(__file__).resolve().parent.parent / "data"
 
 logger = logging.getLogger(__name__)
-lines = json.loads((DP / "_lines.json").read_text())
-stations = json.loads((DP / "_stations.json").read_text())
-s2l = json.loads((DP / "_station_lines.json").read_text())
-station_ids= list(stations.keys())
+lines = json.loads((data_dir / "_lines.json").read_text(encoding="utf-8"))
+stations = json.loads((data_dir / "_stations.json").read_text(encoding="utf-8"))
+s2l = json.loads((data_dir / "_station_lines.json").read_text(encoding="utf-8"))
+station_ids = list(stations.keys())
 modes = ["tube", "dlr", "elizabeth-line", "overground", "tram"]
 modes_str = ",".join(modes)
 

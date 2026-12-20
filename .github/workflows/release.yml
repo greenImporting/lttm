@@ -20,11 +20,11 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            asset: lttm-windows-x64.exe
+            asset: lttm-windows-x64.zip
           - os: macos-latest
-            asset: lttm-macos
+            asset: lttm-macos.tar.gz
           - os: ubuntu-latest
-            asset: lttm-linux-x64
+            asset: lttm-linux-x64.tar.gz
 
     steps:
       - uses: actions/checkout@v6
@@ -37,17 +37,29 @@ jobs:
         run: uv sync
 
       - name: build executable
-        run: uv run pyinstaller --clean --onefile --name lttm main.py
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            uv run pyinstaller --clean --onedir --name lttm --add-data "data;data" main.py
+          else
+            uv run pyinstaller --clean --onedir --name lttm --add-data "data:data" main.py
+          fi
 
-      - name: rename executable
+      - name: package executable
         shell: bash
         run: |
           mkdir -p release
           if [ "${{ runner.os }}" = "Windows" ]; then
-            cp dist/lttm.exe "release/${{ matrix.asset }}"
+            cp -R dist/lttm release/lttm-windows-x64
+            (cd release && zip -r "${{ matrix.asset }}" lttm-windows-x64)
           else
-            cp dist/lttm "release/${{ matrix.asset }}"
+            folder="${{ matrix.asset }}"
+            folder="${folder%.*}"
+            folder="${folder%.*}"
+            cp -R dist/lttm "release/$folder"
+            (cd release && tar -czf "${{ matrix.asset }}" "$folder")
           fi
+
 
       - uses: actions/upload-artifact@v7
         with:

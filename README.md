@@ -46,4 +46,4 @@ note that this is supposed to be just a fun showcase of data from TfL's api. per
 [ ] way to show one line specifically
 
 ### ai usage disclosures
-deepseek ai (~ 4/10/26) and gpt-6 luna (~ 29/11/26) was used to aid map production
+deepseek ai (~ 4/10/26) and gpt-6 luna (~ 29/11/26, 20/12/26) was used to aid map production and release.yml :/
