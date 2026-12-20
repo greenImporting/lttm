@@ -50,15 +50,21 @@ jobs:
         run: |
           mkdir -p release
           if [ "${{ runner.os }}" = "Windows" ]; then
-            cp -R dist/lttm release/lttm-windows-x64
-            (cd release && zip -r "${{ matrix.asset }}" lttm-windows-x64)
+            folder="lttm-windows-x64"
+            archive="lttm-windows-x64"
+            format="zip"
+          elif [ "${{ runner.os }}" = "macOS" ]; then
+            folder="lttm-macos"
+            archive="lttm-macos"
+            format="gztar"
           else
-            folder="${{ matrix.asset }}"
-            folder="${folder%.*}"
-            folder="${folder%.*}"
-            cp -R dist/lttm "release/$folder"
-            (cd release && tar -czf "${{ matrix.asset }}" "$folder")
+            folder="lttm-linux-x64"
+            archive="lttm-linux-x64"
+            format="gztar"
           fi
+
+          cp -R dist/lttm "release/$folder"
+          uv run python -c "import shutil; shutil.make_archive('release/$archive', '$format', root_dir='release', base_dir='$folder')"
 
 
       - uses: actions/upload-artifact@v7
