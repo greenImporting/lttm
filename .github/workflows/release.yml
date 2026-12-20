@@ -1,0 +1,69 @@
+name: build release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: existing git tag to build and release, e.g. v20.12.2026
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            asset: lttm-windows-x64.exe
+          - os: macos-latest
+            asset: lttm-macos
+          - os: ubuntu-latest
+            asset: lttm-linux-x64
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: install dependencies
+        run: uv sync
+
+      - name: build executable
+        run: uv run pyinstaller --clean --onefile --name lttm main.py
+
+      - name: rename executable
+        shell: bash
+        run: |
+          mkdir -p release
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp dist/lttm.exe "release/${{ matrix.asset }}"
+          else
+            cp dist/lttm "release/${{ matrix.asset }}"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.os }}
+          path: release/${{ matrix.asset }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ inputs.tag }}
+          files: release-assets/*
