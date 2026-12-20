@@ -8,8 +8,11 @@ import shutil
 import tomllib
 from time import strftime, sleep
 from dataclasses import dataclass
+from api import app_dir
 
-with open("config.toml", "rb") as f:
+config_path = app_dir / "config.toml"
+
+with open(config_path, "rb") as f:
     settings = tomllib.load(f)
 
 logger = logging.getLogger(__name__)

@@ -8,9 +8,14 @@ from pathlib import Path
 load_dotenv()
 
 if getattr(sys, "frozen", False):
+    app_dir = Path(sys.executable).resolve().parent
     data_dir = Path(sys._MEIPASS) / "data"
 else:
-    data_dir = Path(__file__).resolve().parent.parent / "data"
+    app_dir = Path(__file__).resolve().parent.parent
+    data_dir = app_dir / "data"
+
+load_dotenv(app_dir / ".env")
+
 
 logger = logging.getLogger(__name__)
 lines = json.loads((data_dir / "_lines.json").read_text(encoding="utf-8"))
