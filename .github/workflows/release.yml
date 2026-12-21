@@ -40,10 +40,13 @@ jobs:
         shell: bash
         run: |
           if [ "${{ runner.os }}" = "Windows" ]; then
-            uv run pyinstaller --clean --onedir --name lttm --add-data "config.toml;." --add-data ".env.example;." --copy-metadata readchar --add-data "data;data" main.py
+            uv run pyinstaller --clean --onedir --name lttm --copy-metadata readchar --add-data "data;data" main.py
           else
-            uv run pyinstaller --clean --onedir --name lttm --add-data "config.toml:." --add-data ".env.example:." --copy-metadata readchar --add-data "data:data" main.py
+            uv run pyinstaller --clean --onedir --name lttm --copy-metadata readchar --add-data "data:data" main.py
           fi
+
+          cp config.toml dist/lttm/
+          cp .env.example dist/lttm/
 
       - name: package executable
         shell: bash
