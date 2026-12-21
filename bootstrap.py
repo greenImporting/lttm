@@ -3,14 +3,12 @@ this module will check if necessary files exist,
 and if not, create them!
 """
 import shutil
+from api import app_dir
 from pathlib import Path
 
-root = Path(__file__).resolve().parent
-# files will have tuples of file, data. so if file doesnt exist, touch and cp data
-# HANK DONT ABBREVIATE COPY
 
 files = [
-    (root / ".env", root / ".env.example"),
+    (app_dir / ".env", app_dir / ".env.example"),
 ]
 
 
