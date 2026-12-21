@@ -9,10 +9,17 @@ covers most train lines in greater london!
 <img src="lttm.gif" alt="showcase" width="600">
 
 ## usage
+### downloading from releases
+1. download [latest release](https://github.com/greenImporting/lttm/releases)
+2. extract archive somewhere
+3. run executable from terminal (linux: `./lttm` | windoughs: `.\lttm.exe`)
+4. get and set api keys in .env
+5. run it again
 
+### clone + venv
 1. download [uv](https://docs.astral.sh/uv/)
 2. `uv sync`
-3. activate venv (linux: `source .venv/bin/activate` | binbows: `.venv/scripts/activate` (in powershell))
+3. activate venv (linux: `source .venv/bin/activate` | binbows: `.venv\scripts\activate` (in powershell))
 4. run main.py
 5. get and set api keys in .env
 6. run main.py again
@@ -31,6 +38,8 @@ if you want to 'customise' the map, such as each station's card size or movement
 currently there is no filtering for specific lines (in the works i promise), but if you are familiar with the shape of greater london then you should hopefully find your way around (as stations are built around the real life latitudes and longitudes of stations).
 
 note that this is supposed to be just a fun showcase of data from TfL's api. personally i would put all eggs in one basket and be completely dependant on this project for my london travels, but yknow its up to you :P
+
+(untested on macos)
 
 ## milestones
 
